@@ -22,13 +22,19 @@ AUTO_ENTITIES = {"url", "mention", "hashtag", "cashtag", "bot_command", "email",
 
 
 class Bot:
-    def __init__(self, token, owner_id, channel, api=None):
+    def __init__(self, token, owner_id, channel, api=None, store=None):
         self.token = token
         self.owner_id = owner_id
         self.channel = channel.strip()
         self.api = api or self._request
         self.pending = {}
         self.counter = 0
+        self.history = []
+        self.store = store
+        self.posts = {}
+        if store and os.path.exists(store):
+            with open(store, encoding="utf-8") as f:
+                self.posts = {int(k): v for k, v in json.load(f).items()}
 
     def _request(self, method, **params):
         req = urllib.request.Request(
@@ -57,6 +63,80 @@ class Bot:
             {"text": "বাতিল", "callback_data": f"n:{key}"},
         ]]}
 
+    def save_post(self, message_id, text):
+        """Remember recent posts: the Bot API cannot read channel history."""
+        if text is None:
+            self.posts.pop(message_id, None)
+        else:
+            self.posts[message_id] = text
+        for old in sorted(self.posts)[:-50]:
+            del self.posts[old]
+        if self.store:
+            with open(self.store, "w", encoding="utf-8") as f:
+                json.dump(self.posts, f, ensure_ascii=False)
+
+    def chat(self, message):
+        recent = [{"id": i, "text": self.posts[i][:500]} for i in sorted(self.posts)[-20:]]
+        data = {"recent_posts": recent, "history": self.history[-10:], "message": message}
+        answer = json.loads(ai.ask(ai.CHAT, json.dumps(data, ensure_ascii=False), as_json=True))
+        reply = str(answer.get("reply") or "")
+        action, text = answer.get("action"), str(answer.get("text") or "").strip()
+        self.history += [{"owner": message}, {"agent": reply, "action": action, "text": text[:500]}]
+        self.history = self.history[-10:]
+        if reply:
+            self.tell(reply)
+        if action not in ("post", "edit", "delete"):
+            if not reply:
+                self.tell("উত্তর পাওয়া যায়নি।")
+            return
+        message_id = None
+        if action != "post":
+            try:
+                message_id = int(answer.get("message_id"))
+            except (TypeError, ValueError):
+                self.tell("কোন পোস্ট? পোস্টের লিংক দিন।")
+                return
+        if action != "delete" and not 0 < len(text) <= 4096:
+            self.tell("লেখা খালি বা ৪০৯৬ অক্ষরের বেশি, তাই করা গেল না।")
+            return
+        if action == "delete":
+            preview = self.posts.get(message_id, "(এই পোস্টের লেখা আমার কাছে নেই)")
+            question, yes = f"পোস্ট #{message_id} মুছে দেব? এটা আর ফেরানো যাবে না।", "মুছে দাও"
+        elif action == "edit":
+            preview = text
+            question, yes = f"পোস্ট #{message_id}-এর লেখা বদলে এটা দেব?", "বদলাও"
+        else:
+            preview = text
+            question, yes = "এটা চ্যানেলে পোস্ট করব?", "পোস্ট করো"
+        key = self.remember({"type": action, "message": message_id, "text": text})
+        self.tell(preview)
+        self.tell(question, reply_markup=self.buttons(key, yes))
+
+    def execute(self, action):
+        kind, message_id = action["type"], action["message"]
+        if kind == "post":
+            sent = self.api("sendMessage", chat_id=self.channel, text=action["text"])
+            self.save_post(sent["message_id"], action["text"])
+            self.tell("চ্যানেলে পোস্ট হয়েছে।")
+        elif kind == "delete":
+            self.api("deleteMessage", chat_id=self.channel, message_id=message_id)
+            self.save_post(message_id, None)
+            self.tell("পোস্ট মুছে দেওয়া হয়েছে।")
+        else:
+            target = {"chat_id": self.channel, "message_id": message_id}
+            field = action.get("field", "text")
+            try:
+                if field == "text":
+                    self.api("editMessageText", text=action["text"], **target)
+                else:
+                    self.api("editMessageCaption", caption=action["text"], **target)
+            except RuntimeError as e:
+                if field != "text" or "no text in the message" not in str(e):
+                    raise
+                self.api("editMessageCaption", caption=action["text"], **target)
+            self.save_post(message_id, action["text"])
+            self.tell("পোস্ট ঠিক করা হয়েছে।")
+
     def is_my_channel(self, chat):
         name = "@" + chat.get("username", "")
         return str(chat.get("id")) == self.channel or name.lower() == self.channel.lower()
@@ -76,6 +156,9 @@ class Bot:
         original = post.get(field)
         if not original:
             return
+        if self.posts.get(post["message_id"]) == original:
+            return  # already seen, for example our own edit coming back
+        self.save_post(post["message_id"], original)
         fixed, problems = ai.check(original)
         if not problems:
             return
@@ -89,8 +172,8 @@ class Bot:
         elif len(report) + len(fixed) > 4000:
             self.tell(report + "\n\nপোস্টটা অনেক বড়, হাতে ঠিক করে নিন।")
         else:
-            key = self.remember({"field": field, "chat": post["chat"]["id"],
-                                 "message": post["message_id"], "value": fixed})
+            key = self.remember({"type": "edit", "field": field,
+                                 "message": post["message_id"], "text": fixed})
             self.tell(f"{report}\n\nঠিক করা লেখা:\n\n{fixed}",
                       reply_markup=self.buttons(key, "ঠিক করো"))
 
@@ -106,7 +189,7 @@ class Bot:
         if text == "/start":
             self.tell("হ্যালো! আমি আপনার AI agent। বলুন, কী করতে হবে?")
         elif text:
-            self.tell(ai.ask(ai.CHAT, text) or "উত্তর পাওয়া যায়নি।")
+            self.chat(text)
 
     def on_button(self, query):
         if query["from"]["id"] != self.owner_id:
@@ -122,10 +205,7 @@ class Bot:
         elif choice != "y":
             self.tell("বাতিল করা হলো।")
         else:
-            method = "editMessageText" if action["field"] == "text" else "editMessageCaption"
-            self.api(method, chat_id=action["chat"], message_id=action["message"],
-                     **{action["field"]: action["value"]})
-            self.tell("পোস্ট ঠিক করা হয়েছে।")
+            self.execute(action)
 
     def run(self):
         offset = 0
@@ -161,7 +241,7 @@ def main():
         print("বাকি আছে:", ", ".join(missing), "- বটে /start দিলে আপনার ID পাবেন।")
     print("Bot চলছে...")
     Bot(os.environ["BOT_TOKEN"], int(os.environ.get("OWNER_ID") or 0),
-        os.environ.get("CHANNEL_ID", "")).run()
+        os.environ.get("CHANNEL_ID", ""), store="posts.json").run()
 
 
 if __name__ == "__main__":

@@ -5,9 +5,12 @@ Python 3.8+ লাগবে, বাড়তি কোনো প্যাকে�
 
 ## চালু করা
 1. Telegram-এ @BotFather থেকে বট বানিয়ে token নিন।
-2. বটকে চ্যানেলের admin করুন (Edit messages অনুমতিসহ)।
+2. বটকে চ্যানেলের admin করুন (Post, Edit ও Delete messages অনুমতিসহ)।
 3. `.env.example` কপি করে `.env` বানান এবং `BOT_TOKEN`, `CHANNEL_ID` দিন।
 4. `python bot.py` চালান, বটে `/start` পাঠান, পাওয়া ID `OWNER_ID`-তে বসিয়ে আবার চালান।
+
+## পোস্ট, edit, delete
+ইনবক্সে সাধারণ কথায় বলুন। প্রতিটি কাজের আগে বোতাম চেপে নিশ্চিত করতে হয়। পুরোনো পোস্টের জন্য পোস্টের লিংক দিন।
 
 ## জানা দরকার
 - `.env`-এ `GEMINI_API_KEY` দিতেই হবে (https://aistudio.google.com/apikey)।

@@ -1,5 +1,4 @@
-"""Telegram channel agent: checks posts, reports to the owner, builds photo posts."""
-import html
+"""Telegram channel agent: checks posts, reports to the owner, chats with the owner."""
 import json
 import os
 import time
@@ -90,7 +89,7 @@ class Bot:
         elif len(report) + len(fixed) > 4000:
             self.tell(report + "\n\nপোস্টটা অনেক বড়, হাতে ঠিক করে নিন।")
         else:
-            key = self.remember({"type": "edit", "field": field, "chat": post["chat"]["id"],
+            key = self.remember({"field": field, "chat": post["chat"]["id"],
                                  "message": post["message_id"], "value": fixed})
             self.tell(f"{report}\n\nঠিক করা লেখা:\n\n{fixed}",
                       reply_markup=self.buttons(key, "ঠিক করো"))
@@ -104,33 +103,10 @@ class Bot:
             if text == "/start":
                 self.api("sendMessage", chat_id=user, text=f"আপনার Telegram ID: {user}")
             return
-        first, _, rest = text.partition("\n")
-        parts = first.split(maxsplit=1)
-        if not parts or not parts[0].startswith(("http://", "https://")):
-            if text and not text.startswith("/"):
-                self.tell(ai.ask(ai.CHAT, text) or "উত্তর পাওয়া যায়নি।")
-            else:
-                self.tell("পোস্ট বানাতে এভাবে পাঠান:\n\nছবির লিংক\nশিরোনাম\nবিস্তারিত লেখা")
-            return
-        body = "\n".join(parts[1:] + [rest]).strip()
-        if body:
-            try:
-                written = ai.ask(ai.WRITE, body)
-                if written and len(written) <= 1000:
-                    body = written
-            except Exception as e:
-                self.tell(f"AI দিয়ে সাজানো যায়নি, আপনার লেখাই রাখছি।\n{e}")
-        title, _, details = body.partition("\n")
-        if len(body) > 1000:
-            self.tell("লেখাটা বড়। ছবির নিচে ১০০০ অক্ষরের মধ্যে রাখুন।")
-            return
-        caption = f"<b>{html.escape(title)}</b>" if title else ""
-        if details.strip():
-            caption += "\n\n" + html.escape(details.strip())
-        photo = {"photo": parts[0], "caption": caption, "parse_mode": "HTML"}
-        key = self.remember({"type": "post", "photo": photo})
-        self.api("sendPhoto", chat_id=self.owner_id,
-                 reply_markup=self.buttons(key, "চ্যানেলে পোস্ট করো"), **photo)
+        if text == "/start":
+            self.tell("হ্যালো! আমি আপনার AI agent। বলুন, কী করতে হবে?")
+        elif text:
+            self.tell(ai.ask(ai.CHAT, text) or "উত্তর পাওয়া যায়নি।")
 
     def on_button(self, query):
         if query["from"]["id"] != self.owner_id:
@@ -145,14 +121,11 @@ class Bot:
             self.tell("এই বোতামের মেয়াদ শেষ।")
         elif choice != "y":
             self.tell("বাতিল করা হলো।")
-        elif action["type"] == "edit":
+        else:
             method = "editMessageText" if action["field"] == "text" else "editMessageCaption"
             self.api(method, chat_id=action["chat"], message_id=action["message"],
                      **{action["field"]: action["value"]})
             self.tell("পোস্ট ঠিক করা হয়েছে।")
-        else:
-            self.api("sendPhoto", chat_id=self.channel, **action["photo"])
-            self.tell("চ্যানেলে পোস্ট হয়েছে।")
 
     def run(self):
         offset = 0

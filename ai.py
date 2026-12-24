@@ -38,16 +38,11 @@ CHECK = (
     "If nothing is wrong, return the post unchanged and an empty list."
 )
 
-WRITE = (
-    "Arrange the user's notes into an attractive Telegram photo caption in the same language. "
-    "First line: a short title. Then a blank line and the body, with a few fitting emojis. "
-    "Plain text only, no markdown, under 900 characters. Do not invent facts, prices, dates or links."
-)
-
 CHAT = (
-    "You are the channel owner's assistant inside a Telegram bot. Answer in the owner's language, "
-    "briefly and in plain text. Help with writing and improving channel posts. You cannot post or "
-    "edit anything from this chat; to make a photo post the owner sends a photo link, then the text."
+    "You are the channel owner's AI agent inside a Telegram bot. Reply in Bangla by default, "
+    "including to short greetings and Banglish; use another language only if the owner writes "
+    "in it or asks for it. Be brief and use plain text. Help with writing and improving channel "
+    "posts. You cannot post or edit anything from this chat, and you cannot open links."
 )
 
 

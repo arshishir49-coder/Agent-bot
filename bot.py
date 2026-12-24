@@ -4,6 +4,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 import ai
 
@@ -22,11 +23,12 @@ AUTO_ENTITIES = {"url", "mention", "hashtag", "cashtag", "bot_command", "email",
 
 
 class Bot:
-    def __init__(self, token, owner_id, channel, api=None, store=None):
+    def __init__(self, token, owner_id, channel, api=None, store=None, upload=None):
         self.token = token
         self.owner_id = owner_id
         self.channel = channel.strip()
         self.api = api or self._request
+        self.upload = upload or self._upload
         self.pending = {}
         self.counter = 0
         self.history = []
@@ -47,6 +49,31 @@ class Bot:
                 return json.load(res)["result"]
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"{method}: {e.read().decode(errors='replace')}") from None
+
+    def _upload(self, mime, data):
+        """Send a new picture to the owner; returns the Telegram message."""
+        boundary = uuid.uuid4().hex
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n"
+                f"{self.owner_id}\r\n--{boundary}\r\nContent-Disposition: form-data; "
+                f"name=\"photo\"; filename=\"image\"\r\nContent-Type: {mime}\r\n\r\n").encode()
+        body += data + f"\r\n--{boundary}--\r\n".encode()
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{self.token}/sendPhoto", data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as res:
+                return json.load(res)["result"]
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"sendPhoto: {e.read().decode(errors='replace')}") from None
+
+    def picture(self, prompt):
+        """Generate a picture, preview it, and return its Telegram file_id."""
+        try:
+            sent = self.upload(*ai.image(prompt))
+        except Exception as e:
+            self.tell(f"ছবি বানানো যায়নি, শুধু লেখা দিচ্ছি।\n{e}".replace(self.token, "***"))
+            return None
+        return sent["photo"][-1]["file_id"]
 
     def tell(self, text, **extra):
         return self.api("sendMessage", chat_id=self.owner_id, text=text[:4096], **extra)
@@ -108,14 +135,22 @@ class Bot:
         else:
             preview = text
             question, yes = "এটা চ্যানেলে পোস্ট করব?", "পোস্ট করো"
-        key = self.remember({"type": action, "message": message_id, "text": text})
+        photo = None
+        prompt = str(answer.get("image_prompt") or "")
+        if action == "post" and prompt and len(text) <= 1024:
+            photo = self.picture(prompt)
+        key = self.remember({"type": action, "message": message_id, "text": text, "photo": photo})
         self.tell(preview)
         self.tell(question, reply_markup=self.buttons(key, yes))
 
     def execute(self, action):
         kind, message_id = action["type"], action["message"]
         if kind == "post":
-            sent = self.api("sendMessage", chat_id=self.channel, text=action["text"])
+            if action.get("photo"):
+                sent = self.api("sendPhoto", chat_id=self.channel, photo=action["photo"],
+                                caption=action["text"])
+            else:
+                sent = self.api("sendMessage", chat_id=self.channel, text=action["text"])
             self.save_post(sent["message_id"], action["text"])
             self.tell("চ্যানেলে পোস্ট হয়েছে।")
         elif kind == "delete":

@@ -3,13 +3,25 @@ import json
 import os
 import re
 
+import ai
+
 WORDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "corrections.json")
 PUNCT = ".,!?;:।()[]{}\"'“”‘’"
 
 
 def ai_check(text):
-    """Add your AI here. Return (fixed_text, list_of_problem_descriptions)."""
-    return text, []
+    """Return (fixed_text, list_of_problem_descriptions) using Gemini."""
+    if not ai.enabled():
+        return text, []
+    try:
+        result = json.loads(ai.ask(ai.CHECK, text, as_json=True))
+        fixed = result["fixed"].strip() or text
+        problems = [str(p) for p in result["problems"]]
+    except Exception as e:
+        return text, [f"AI দিয়ে যাচাই করা যায়নি: {e}"]
+    if fixed != text.strip() and not problems:
+        problems = ["AI কিছু সংশোধন প্রস্তাব করেছে"]
+    return (fixed if fixed != text.strip() else text), problems
 
 
 def check(text):

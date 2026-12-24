@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest import mock
 
 from bot import Bot
 from checker import check
@@ -8,6 +10,7 @@ CHAT = {"id": -100, "username": "mychannel"}
 
 class BotTest(unittest.TestCase):
     def setUp(self):
+        os.environ.pop("GEMINI_API_KEY", None)
         self.calls = []
         self.bot = Bot("t", 1, "@MyChannel", api=lambda m, **p: self.calls.append((m, p)))
 
@@ -41,6 +44,15 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.calls[-1][1]["caption"], "<b>Title &lt;1&gt;</b>\n\nBody")
         self.press()
         self.assertIn(("sendPhoto", "@MyChannel"), [(m, p.get("chat_id")) for m, p in self.calls])
+
+    def test_ai_fix_and_failure(self):
+        with mock.patch("ai.enabled", return_value=True):
+            with mock.patch("ai.ask", return_value='{"fixed": "I am here", "problems": ["grammar"]}'):
+                self.assertEqual(check("I is here"), ("I am here", ["grammar"]))
+            with mock.patch("ai.ask", side_effect=RuntimeError("quota")):
+                fixed, problems = check("hello")
+                self.assertEqual(fixed, "hello")
+                self.assertIn("quota", problems[0])
 
 
 if __name__ == "__main__":

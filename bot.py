@@ -6,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 
+import ai
 from checker import check
 
 
@@ -107,9 +108,19 @@ class Bot:
         first, _, rest = text.partition("\n")
         parts = first.split(maxsplit=1)
         if not parts or not parts[0].startswith(("http://", "https://")):
-            self.tell("পোস্ট বানাতে এভাবে পাঠান:\n\nছবির লিংক\nশিরোনাম\nবিস্তারিত লেখা")
+            if ai.enabled() and text and not text.startswith("/"):
+                self.tell(ai.ask(ai.CHAT, text) or "উত্তর পাওয়া যায়নি।")
+            else:
+                self.tell("পোস্ট বানাতে এভাবে পাঠান:\n\nছবির লিংক\nশিরোনাম\nবিস্তারিত লেখা")
             return
         body = "\n".join(parts[1:] + [rest]).strip()
+        if body and ai.enabled():
+            try:
+                written = ai.ask(ai.WRITE, body)
+                if written and len(written) <= 1000:
+                    body = written
+            except Exception as e:
+                self.tell(f"AI দিয়ে সাজানো যায়নি, আপনার লেখাই রাখছি।\n{e}")
         title, _, details = body.partition("\n")
         if len(body) > 1000:
             self.tell("লেখাটা বড়। ছবির নিচে ১০০০ অক্ষরের মধ্যে রাখুন।")
@@ -119,7 +130,7 @@ class Bot:
             caption += "\n\n" + html.escape(details.strip())
         photo = {"photo": parts[0], "caption": caption, "parse_mode": "HTML"}
         key = self.remember({"type": "post", "photo": photo})
-        _, problems = check(body)
+        problems = [] if ai.enabled() else check(body)[1]
         self.api("sendPhoto", chat_id=self.owner_id,
                  reply_markup=self.buttons(key, "চ্যানেলে পোস্ট করো"), **photo)
         if problems:

@@ -7,7 +7,6 @@ import urllib.error
 import urllib.request
 
 import ai
-from checker import check
 
 
 def load_env(path=".env"):
@@ -78,7 +77,7 @@ class Bot:
         original = post.get(field)
         if not original:
             return
-        fixed, problems = check(original)
+        fixed, problems = ai.check(original)
         if not problems:
             return
         report = f"পোস্ট #{post['message_id']}-এ সমস্যা:\n- " + "\n- ".join(problems)
@@ -108,13 +107,13 @@ class Bot:
         first, _, rest = text.partition("\n")
         parts = first.split(maxsplit=1)
         if not parts or not parts[0].startswith(("http://", "https://")):
-            if ai.enabled() and text and not text.startswith("/"):
+            if text and not text.startswith("/"):
                 self.tell(ai.ask(ai.CHAT, text) or "উত্তর পাওয়া যায়নি।")
             else:
                 self.tell("পোস্ট বানাতে এভাবে পাঠান:\n\nছবির লিংক\nশিরোনাম\nবিস্তারিত লেখা")
             return
         body = "\n".join(parts[1:] + [rest]).strip()
-        if body and ai.enabled():
+        if body:
             try:
                 written = ai.ask(ai.WRITE, body)
                 if written and len(written) <= 1000:
@@ -130,11 +129,8 @@ class Bot:
             caption += "\n\n" + html.escape(details.strip())
         photo = {"photo": parts[0], "caption": caption, "parse_mode": "HTML"}
         key = self.remember({"type": "post", "photo": photo})
-        problems = [] if ai.enabled() else check(body)[1]
         self.api("sendPhoto", chat_id=self.owner_id,
                  reply_markup=self.buttons(key, "চ্যানেলে পোস্ট করো"), **photo)
-        if problems:
-            self.tell("প্রিভিউতে সমস্যা:\n- " + "\n- ".join(problems))
 
     def on_button(self, query):
         if query["from"]["id"] != self.owner_id:
@@ -183,9 +179,11 @@ class Bot:
 
 def main():
     load_env()
-    missing = [k for k in ("BOT_TOKEN", "OWNER_ID", "CHANNEL_ID") if not os.environ.get(k)]
+    missing = [k for k in ("BOT_TOKEN", "OWNER_ID", "CHANNEL_ID", "GEMINI_API_KEY") if not os.environ.get(k)]
     if "BOT_TOKEN" in missing:
         raise SystemExit("BOT_TOKEN দিন (.env ফাইলে)।")
+    if "GEMINI_API_KEY" in missing:
+        raise SystemExit("GEMINI_API_KEY দিন (.env ফাইলে)।")
     if missing:
         print("বাকি আছে:", ", ".join(missing), "- বটে /start দিলে আপনার ID পাবেন।")
     print("Bot চলছে...")

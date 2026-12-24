@@ -5,10 +5,6 @@ import urllib.error
 import urllib.request
 
 
-def enabled():
-    return bool(os.environ.get("GEMINI_API_KEY"))
-
-
 def ask(system, text, as_json=False):
     model = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
     body = {
@@ -53,3 +49,16 @@ CHAT = (
     "briefly and in plain text. Help with writing and improving channel posts. You cannot post or "
     "edit anything from this chat; to make a photo post the owner sends a photo link, then the text."
 )
+
+
+def check(text):
+    """Return (fixed_text, list_of_problem_descriptions)."""
+    try:
+        result = json.loads(ask(CHECK, text, as_json=True))
+        fixed = result["fixed"].strip()
+        problems = [str(p) for p in result["problems"]]
+    except Exception as e:
+        return text, [f"AI দিয়ে যাচাই করা যায়নি: {e}"]
+    if not fixed or fixed == text.strip():
+        return text, problems
+    return fixed, problems or ["AI কিছু সংশোধন প্রস্তাব করেছে"]
